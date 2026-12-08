@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -232,9 +233,10 @@ async def create_job(
     source = folder / ("source" + extension)
     source.write_bytes(data)
     stem = safe_stem(filename)
-    workspace = DATA_DIR / "workspaces" / stem
+    source_fingerprint = hashlib.sha256(data).hexdigest()[:12]
+    workspace = DATA_DIR / "workspaces" / f"{stem}-{source_fingerprint}"
     workspace.mkdir(parents=True, exist_ok=True)
-    glossary = GLOSSARY_DIR / f"{stem}.glossary.json"
+    glossary = GLOSSARY_DIR / f"{stem}-{source_fingerprint}.glossary.json"
 
     if mode == "translate" and glossary_name:
         selected = GLOSSARY_DIR / Path(glossary_name).name
