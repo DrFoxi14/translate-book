@@ -987,7 +987,7 @@ h1 + p { text-indent: 0; }
         cover_path: Path | None = None,
     ) -> None:
         book = epub.EpubBook()
-        book.set_identifier("urn:uuid:" + hashlib.sha256(f"{title}:{author}".encode()).hexdigest())
+        book.set_identifier("urn:uuid:" + hashlib.md5(f"{title}:{author}".encode("utf-8")).hexdigest())
         book.set_title(title)
         book.set_language("ro")
         book.add_author(author)
