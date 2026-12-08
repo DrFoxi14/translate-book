@@ -38,12 +38,13 @@ Make sure the Ollama app is open, then run these commands **from inside the `tra
 
 ```bash
 git pull
+ollama pull gemma4:26b
 ollama pull gemma4:31b
 ollama pull deepseek-ocr
 bash run.command
 ```
 
-The two model downloads are large and can take a while the first time. They are stored locally by Ollama; you normally do not need to download them again. The first run of `run.command` creates a Python virtual environment (`.venv`) and installs the project's dependencies automatically.
+The model downloads are large and can take a while the first time. They are stored locally by Ollama; you normally do not need to download them again. The first run of `run.command` creates a Python virtual environment (`.venv`) and installs the project's dependencies automatically.
 
 ### 4. Open the translator
 
@@ -84,13 +85,14 @@ Then open [http://127.0.0.1:8765](http://127.0.0.1:8765) again. The `git pull` c
 
 - macOS and Python 3.11 or newer.
 - Ollama 0.13.0 or newer, running at `http://127.0.0.1:11434`.
-- Enough unified memory for the chosen models. The default `gemma4:31b` model is roughly 19–20 GB in the Ollama library; DeepSeek-OCR is roughly 6.7 GB. Loading and unloading models may take time.
+- Enough unified memory for the chosen models. The Ollama tags used in the CLI example below are approximately 18 GB for `gemma4:26b`, 19–20 GB for `gemma4:31b`, and 6.7 GB for `deepseek-ocr`. Ollama loads models on demand; the translation and audit models do not need to be resident simultaneously.
 
 ## Install models
 
-The Quick start above downloads the default models. You can also download or update them manually:
+The Quick start above downloads the models used by the recommended CLI workflow. You can also download them manually:
 
 ```bash
+ollama pull gemma4:26b
 ollama pull gemma4:31b
 ollama pull deepseek-ocr
 ```
@@ -117,7 +119,9 @@ The web server binds to `127.0.0.1` by default. Uploaded source files and output
 
 ## CLI usage
 
-Install dependencies once:
+The following example uses **Gemma 4 26B for translation** and **Gemma 4 31B for the bilingual literary audit**. It first generates a project-specific glossary, then translates and exports the book as an EPUB.
+
+Install dependencies once if you have not already run `bash run.command`:
 
 ```bash
 python3 -m venv .venv
@@ -125,29 +129,35 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 1. Extract chapters and build a glossary
+Run these commands from the repository folder. Replace `cartea.pdf` with the actual PDF filename or path.
+
+### 1. Generate the glossary
 
 ```bash
-python book_translator.py book.pdf \
-  --workspace work_book \
-  --glossary work_book/glossary.json \
-  --build-glossary
+python book_translator.py cartea.pdf \
+  -w work_rivers -g work_rivers/glossary.json \
+  -m gemma4:26b --build-glossary
 ```
 
-This also works with `book.epub`. For scanned PDFs, DeepSeek-OCR is used on image pages that lack useful text-layer content. Inspect and edit the generated glossary JSON before continuing.
+This extracts the book and builds `work_rivers/glossary.json`. Check the generated glossary before starting the translation. For scanned PDF pages, DeepSeek-OCR is used when the page has insufficient selectable text and contains an embedded image.
 
-### 2. Translate and audit into EPUB
+### 2. Translate, audit, and export the EPUB
 
 ```bash
-python book_translator.py book.pdf \
-  --output Book_RO.epub \
-  --workspace work_book \
-  --glossary work_book/glossary.json \
-  --model gemma4:31b \
-  --audit
+python book_translator.py cartea.pdf -o Cartea_RO.epub \
+  -w work_rivers -g work_rivers/glossary.json \
+  -m gemma4:26b --audit --audit-model gemma4:31b --no-audit-think
 ```
 
-By default, the audit uses the same model as translation. To choose another local reviewer, add `--audit-model MODEL_TAG`. To turn off audit reasoning for a faster pass, add `--no-audit-think`.
+This uses:
+
+- `gemma4:26b` for the first Romanian translation and automatic sanity-check retries.
+- `gemma4:31b` for the bilingual audit and literary revision.
+- `--no-audit-think` to disable the audit model's extended thinking mode.
+- `work_rivers/progress.db` to save completed chunks and audit checkpoints.
+- `Cartea_RO.epub` as the final reflowable Romanian reading copy.
+
+**To resume after an interruption**, run the same translation command again with the same input, output, workspace, glossary, and model options. Completed chunks are read from the SQLite checkpoint database instead of being translated again. Keep the `work_rivers` folder; it contains the glossary and progress database.
 
 ### Other useful options
 
@@ -159,8 +169,6 @@ By default, the audit uses the same model as translation. To choose another loca
 - `--retranslate-chapter 2 4` clears the cached translation for selected chapter numbers.
 - `--think` enables model reasoning on the initial translation pass.
 - `--title` and `--author` override EPUB metadata; `--cover` adds an image cover.
-
-To resume a CLI run, keep using the same `--workspace` directory. The SQLite database is `progress.db`. The app's workspaces live under `data/workspaces/<document-name>-<source-hash>/` and are intentionally not removed when a temporary job is deleted.
 
 ## Optional OCR fallback packages
 
