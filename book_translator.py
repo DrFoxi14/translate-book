@@ -1091,7 +1091,7 @@ class BookTranslationPipeline:
                             chunk, draft, translation_cache_key, audited=False,
                             needs_review=bool(issues), review_note="; ".join(issues),
                         )
-                        record = ChunkRecord(draft, False, bool(issues), "; ".join(issues), self.config.model, "")
+                        record = ChunkRecord(draft, False, bool(issues), "; ".join(issues), translation_cache_key, "")
                     target = record.translated_text
                     notes = record.review_note
                     if self.config.audit and (not record.audited or record.audit_model != audit_model):
