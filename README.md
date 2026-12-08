@@ -89,7 +89,7 @@ By default, the audit uses the same model as translation. To choose another loca
 - `--think` enables model reasoning on the initial translation pass.
 - `--title` and `--author` override EPUB metadata; `--cover` adds an image cover.
 
-To resume a CLI run, keep using the same `--workspace` directory. The SQLite database is `progress.db`. The app's workspaces live under `data/workspaces/<document-name>/` and are intentionally not removed when a temporary job is deleted.
+To resume a CLI run, keep using the same `--workspace` directory. The SQLite database is `progress.db`. The app's workspaces live under `data/workspaces/<document-name>-<source-hash>/` and are intentionally not removed when a temporary job is deleted.
 
 ## Optional OCR fallback packages
 
