@@ -231,9 +231,9 @@ async def create_job(
     folder.mkdir(parents=True)
     source = folder / ("source" + extension)
     source.write_bytes(data)
-    workspace = folder / "workspace"
-    workspace.mkdir()
     stem = safe_stem(filename)
+    workspace = DATA_DIR / "workspaces" / stem
+    workspace.mkdir(parents=True, exist_ok=True)
     glossary = GLOSSARY_DIR / f"{stem}.glossary.json"
 
     if mode == "translate" and glossary_name:
