@@ -1064,6 +1064,13 @@ class BookTranslationPipeline:
             ro_dir.mkdir(parents=True, exist_ok=True)
             result_chapters: list[tuple[int, str, list[tuple[BlockType, str]]]] = []
             audit_model = self.config.audit_model or self.config.model
+            glossary_bytes = (
+                self.config.glossary_path.read_bytes()
+                if self.config.glossary_path and self.config.glossary_path.is_file()
+                else b""
+            )
+            glossary_fingerprint = hashlib.sha256(glossary_bytes).hexdigest()[:12]
+            translation_cache_key = f"{self.config.model}|glossary:{glossary_fingerprint}"
 
             for chapter in chapters:
                 title_ro = self.store.get_chapter_title_ro(chapter.index, chapter.title_en)
@@ -1075,13 +1082,13 @@ class BookTranslationPipeline:
                 context: list[tuple[str, str]] = []
                 blocks: list[tuple[BlockType, str]] = []
                 for number, chunk in enumerate(chunks, start=1):
-                    record = self.store.get_chunk(chunk, self.config.model)
+                    record = self.store.get_chunk(chunk, translation_cache_key)
                     if record is None:
                         log.info("[Capitol %d/%d | Fragment %d/%d] Traduc...",
                                  chapter.index, len(chapters), number, len(chunks))
                         draft, issues = translator.translate_checked(chunk, context)
                         self.store.save_chunk(
-                            chunk, draft, self.config.model, audited=False,
+                            chunk, draft, translation_cache_key, audited=False,
                             needs_review=bool(issues), review_note="; ".join(issues),
                         )
                         record = ChunkRecord(draft, False, bool(issues), "; ".join(issues), self.config.model, "")
@@ -1093,7 +1100,7 @@ class BookTranslationPipeline:
                         target, issues = translator.audit_checked(chunk, target, context)
                         notes = "; ".join(issues)
                         self.store.save_chunk(
-                            chunk, target, self.config.model, audit_model=audit_model,
+                            chunk, target, translation_cache_key, audit_model=audit_model,
                             audited=True, needs_review=bool(issues), review_note=notes,
                         )
                     blocks.append((chunk.block_type, target))
