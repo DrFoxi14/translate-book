@@ -2,6 +2,73 @@
 
 A small local-first book translator for personal reading workflows. It runs on macOS, uses Ollama for every model call, and includes a minimal Romanian web interface.
 
+## Quick start on macOS
+
+Follow these steps the first time you set it up.
+
+### 1. Install the prerequisites
+
+1. Install **Ollama for Mac** from [ollama.com/download/mac](https://ollama.com/download/mac), then open the Ollama app.
+2. Install **Python 3.11 or newer** from [python.org/downloads](https://www.python.org/downloads/macos/).
+3. Open the **Terminal** app. Check that Python is new enough:
+
+   ```bash
+   python3 --version
+   ```
+
+   It should show Python 3.11 or newer. The `git` command is also required. If macOS asks to install command-line developer tools when you first use Git, accept the prompt.
+
+Keep Ollama open while using the translator. It runs the AI models locally on your Mac.
+
+### 2. Clone the repository
+
+In Terminal, run these commands:
+
+```bash
+cd ~
+git clone https://github.com/DrFoxi14/translate-book.git
+cd translate-book
+```
+
+This creates a `translate-book` folder in your home directory and enters it.
+
+### 3. Download the AI models and start the web app
+
+Make sure the Ollama app is open, then run these commands **from inside the `translate-book` folder**:
+
+```bash
+git pull
+ollama pull gemma4:31b
+ollama pull deepseek-ocr
+bash run.command
+```
+
+The two model downloads are large and can take a while the first time. They are stored locally by Ollama; you normally do not need to download them again. The first run of `run.command` creates a Python virtual environment (`.venv`) and installs the project's dependencies automatically.
+
+### 4. Open the translator
+
+When the terminal says the server is running, open this address in your browser:
+
+[http://127.0.0.1:8765](http://127.0.0.1:8765)
+
+Upload your PDF or EPUB, choose the translation options, and start the job. The translated reading copy is exported as an EPUB.
+
+To stop the web app, return to Terminal and press **Ctrl + C**. Keep the Ollama app installed; it supplies the local models.
+
+### 5. Start it again another day
+
+After the first setup, you do not need to clone the repository or download the models again. Open Ollama, then run:
+
+```bash
+cd ~/translate-book
+git pull
+bash run.command
+```
+
+Then open [http://127.0.0.1:8765](http://127.0.0.1:8765) again. The `git pull` command gets the latest project changes. Your local data, glossaries, and workspaces are kept in the `data/` folder and are not part of Git.
+
+---
+
 ## Pipeline
 
 - **PDF / EPUB input.** PDF pages with enough selectable text use PyMuPDF directly. Native text formatting is converted to Markdown, including visible italics and bold. EPUB chapter XHTML is converted to Markdown with Python's standard-library HTML parser.
@@ -21,6 +88,8 @@ A small local-first book translator for personal reading workflows. It runs on m
 
 ## Install models
 
+The Quick start above downloads the default models. You can also download or update them manually:
+
 ```bash
 ollama pull gemma4:31b
 ollama pull deepseek-ocr
@@ -29,6 +98,8 @@ ollama pull deepseek-ocr
 The exact local tags can be checked with `ollama list`. The app's model inputs are editable, and the UI has a button to discover installed Ollama models.
 
 ## Run the web interface
+
+If the repository is already cloned and its models are installed:
 
 ```bash
 bash run.command
