@@ -47,6 +47,7 @@ function toggleModeFields() {
   const mode = modeSelect.value;
   document.getElementById("quality-options").classList.toggle("hidden", mode !== "translate");
   document.getElementById("metadata-fields").classList.toggle("hidden", mode !== "translate");
+  document.getElementById("retranslate-field").classList.toggle("hidden", mode !== "translate");
   document.getElementById("glossary-field").classList.toggle("hidden", mode !== "translate");
   startLabel.textContent = mode === "glossary" ? "Generează glosarul" : mode === "extract" ? "Extrage Markdown" : "Pornește traducerea";
 }
@@ -163,6 +164,7 @@ function setCompleted(job) {
       downloadMain.innerHTML = "Descarcă Markdown ZIP <b>↓</b>";
     }
     startButton.disabled = false;
+    toggleModeFields();
     return true;
   }
   if (job.status === "failed" || job.status === "cancelled") {
@@ -170,6 +172,7 @@ function setCompleted(job) {
     deleteButton.classList.remove("hidden");
     if (job.error) jobMessage.textContent = job.error;
     startButton.disabled = false;
+    toggleModeFields();
     return true;
   }
   cancelButton.classList.remove("hidden");
