@@ -4,206 +4,179 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#11131a">
-  <title>Translate Book — traducere locală</title>
+  <title>Translate Book — local</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
 </head>
 <body>
-  <div class="page-shell">
+  <div class="shell">
     <header class="topbar">
-      <a class="brand" href="/" aria-label="Translate Book">
-        <span class="brand-mark">T</span>
-        <span>translate<span class="brand-light">book</span></span>
-      </a>
-      <div class="local-pill"><span class="status-dot"></span> Rulează local</div>
+      <a class="brand" href="/"><span class="brand-mark">T</span><span>translate<span class="brand-light">book</span></span></a>
+      <span class="local-pill"><i></i> LOCAL WORKSPACE</span>
     </header>
 
     <main>
       <section class="intro">
-        <div class="eyebrow"><span class="eyebrow-line"></span> PERSONAL TRANSLATION WORKSPACE</div>
-        <h1>O carte. Două modele.<br><em>O traducere mai bună.</em></h1>
-        <p class="intro-copy">Încarci documentul, modelul îl traduce, al doilea îl verifică, iar primul corectează pasajele care chiar au nevoie.</p>
+        <div class="eyebrow"><span></span> PERSONAL BOOK WORKFLOW</div>
+        <h1>Read it in<br><em>your language.</em></h1>
+        <p>PDF sau EPUB în engleză. Extragere inteligentă, OCR doar unde este nevoie, glosar consecvent și audit bilingv — totul prin Ollama local.</p>
       </section>
 
-      <section class="workspace">
+      <section class="layout">
         <form id="job-form" class="panel form-panel">
-          <div class="panel-heading">
-            <div>
-              <div class="section-kicker">01 / DOCUMENT</div>
-              <h2>Ce traducem?</h2>
-            </div>
-            <span class="step-number">01</span>
+          <div class="section-head">
+            <div><small>01 / SOURCE</small><h2>Documentul</h2></div>
+            <b>01</b>
           </div>
 
           <label class="dropzone" id="dropzone" for="file-input">
-            <input id="file-input" name="file" type="file" accept=".pdf,.epub,.docx,.txt,.md" required>
-            <span class="upload-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-            <span class="drop-title">Trage fișierul aici</span>
-            <span class="drop-subtitle">sau <strong>alege din calculator</strong></span>
-            <span class="file-types">PDF · EPUB · DOCX · TXT · MD · max. 100 MB</span>
-            <span class="selected-file" id="selected-file">Niciun fișier selectat</span>
+            <input id="file-input" name="file" type="file" accept=".pdf,.epub" required>
+            <span class="upload-mark">↑</span>
+            <strong>Trage documentul aici</strong>
+            <span class="drop-hint">sau <b>alege fișierul</b></span>
+            <small>PDF · EPUB · maximum 100 MB</small>
+            <span class="file-name" id="selected-file">Niciun document selectat</span>
           </label>
 
-          <div class="language-grid">
-            <label class="field">
-              <span class="field-label">DIN</span>
-              <input name="source_language" value="English (en)" autocomplete="off" required>
-            </label>
-            <span class="language-arrow" aria-hidden="true">→</span>
-            <label class="field">
-              <span class="field-label">ÎN</span>
-              <input name="target_language" value="Romanian (ro)" autocomplete="off" required>
-            </label>
-          </div>
-
-          <div class="panel-heading models-heading">
-            <div>
-              <div class="section-kicker">02 / MODELE LOCALE</div>
-              <h2>Setarea motorului</h2>
-            </div>
-            <button type="button" class="text-button" id="refresh-models">Verifică Ollama ↗</button>
-          </div>
-          <div class="connection-note" id="connection-note">
-            <span class="status-dot muted"></span>
-            <span>Verific dacă Ollama este pornit...</span>
-          </div>
-
-          <div class="field-stack">
-            <label class="field">
-              <span class="field-label">TRADUCĂTOR</span>
-              <input id="translator-model" name="translator_model" list="available-models" value="translategemma:27b" required>
-              <span class="field-hint">TranslateGemma — traducere inițială și corecturi.</span>
-            </label>
-            <label class="field">
-              <span class="field-label">VERIFICATOR LITERAR</span>
-              <input id="reviewer-model" name="reviewer_model" list="available-models" value="muse-glimmer:30b-mlx" required>
-              <span class="field-hint">Muse Glimmer — caută greșeli, calcuri și formulări nenaturale.</span>
-            </label>
-            <datalist id="available-models"></datalist>
-          </div>
-
-          <label class="field revision-field">
-            <span class="field-label">CORECTĂRI AUTOMATE</span>
-            <select name="max_revisions">
-              <option value="0">Doar verificare, fără corectare automată</option>
-              <option value="1" selected>1 rundă de corectare + reverificare</option>
-              <option value="2">Maximum 2 runde de corectare</option>
+          <div class="field">
+            <label for="mode">MOD DE LUCRU</label>
+            <select id="mode" name="mode">
+              <option value="translate" selected>Traducere completă + audit → EPUB</option>
+              <option value="glossary">Generează / actualizează doar glosarul</option>
+              <option value="extract">Doar extragere în Markdown</option>
             </select>
-          </label>
+            <small>Poți genera glosarul mai întâi, îl verifici, apoi pornești traducerea.</small>
+          </div>
+
+          <div class="section-head spaced">
+            <div><small>02 / LOCAL MODELS</small><h2>Modelele Ollama</h2></div>
+            <button type="button" class="link-button" id="refresh-models">Verifică Ollama ↗</button>
+          </div>
+          <div class="connection" id="connection-note"><i class="muted"></i><span>Verific conexiunea locală...</span></div>
+
+          <div class="field-grid">
+            <div class="field">
+              <label for="model">TRADUCĂTOR</label>
+              <input id="model" name="model" list="models-list" value="gemma4:31b" required>
+              <small>Implicit: Gemma 4 31B.</small>
+            </div>
+            <div class="field">
+              <label for="audit-model">MODEL AUDIT (OPȚIONAL)</label>
+              <input id="audit-model" name="audit_model" list="models-list" placeholder="Folosește același model">
+              <small>Poți introduce Muse Glimmer dacă este instalat.</small>
+            </div>
+            <datalist id="models-list"></datalist>
+          </div>
+
+          <div class="section-head spaced compact">
+            <div><small>03 / SCANNED PAGES</small><h2>OCR</h2></div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="ocr-engine">MOTOR OCR</label>
+              <select id="ocr-engine" name="ocr_engine">
+                <option value="deepseek" selected>DeepSeek-OCR via Ollama</option>
+                <option value="tesseract">Tesseract (fallback opțional)</option>
+                <option value="paddle">PaddleOCR (fallback opțional)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ocr-model">MODEL OCR</label>
+              <input id="ocr-model" name="ocr_model" value="deepseek-ocr" list="models-list">
+            </div>
+          </div>
+          <div class="field">
+            <label for="ocr-dpi">REZOLUȚIE PAGINĂ OCR</label>
+            <div class="range-row"><input id="ocr-dpi" name="ocr_dpi" type="range" min="150" max="350" step="25" value="250"><output id="ocr-dpi-value">250 DPI</output></div>
+            <small>OCR se execută numai când pagina nu are suficient text nativ și conține imagini.</small>
+          </div>
+
+          <div class="section-head spaced compact">
+            <div><small>04 / QUALITY</small><h2>Consistență și audit</h2></div>
+          </div>
+          <div class="field" id="glossary-field">
+            <label for="glossary-name">GLOSAR EXISTENT</label>
+            <select id="glossary-name" name="glossary_name">
+              <option value="">Fără glosar / folosește automat dacă există unul cu același nume</option>
+            </select>
+            <small id="glossary-hint">Poți genera glosarul într-un pas separat și apoi îl selectezi aici.</small>
+          </div>
+
+          <div class="field-grid small-grid">
+            <div class="field">
+              <label for="chunk-chars">LUNGIME FRAGMENT</label>
+              <input id="chunk-chars" name="chunk_chars" type="number" min="800" max="10000" step="200" value="2600">
+            </div>
+            <div class="field">
+              <label for="num-ctx">CONTEXT MODEL</label>
+              <input id="num-ctx" name="num_ctx" type="number" min="2048" max="262144" step="1024" value="8192">
+            </div>
+          </div>
+
+          <div class="checks" id="quality-options">
+            <label><input type="checkbox" name="audit" value="true" checked><span><b>Audit bilingv</b><small>Compară EN cu draftul RO și verifică stilul, sensul și omisiunile.</small></span></label>
+            <label><input type="checkbox" name="audit_think" value="true" checked><span><b>Think activ la audit</b><small>Poate crește timpul de procesare.</small></span></label>
+            <label><input type="checkbox" name="think" value="true"><span><b>Think la traducere</b><small>Opțional; de regulă nu este necesar pentru primul draft.</small></span></label>
+          </div>
+
+          <div class="field-grid" id="metadata-fields">
+            <div class="field"><label for="title">TITLU EPUB (OPȚIONAL)</label><input id="title" name="title" placeholder="Preia din document"></div>
+            <div class="field"><label for="author">AUTOR EPUB (OPȚIONAL)</label><input id="author" name="author" placeholder="Preia din document"></div>
+          </div>
 
           <label class="rights-check">
-            <input type="checkbox" name="rights_confirmed" value="true" required>
+            <input type="checkbox" name="rights_confirmed" id="rights-confirmed" required>
             <span>Confirm că am dreptul să traduc documentul, că este opera mea sau că se află în domeniul public.</span>
           </label>
-
-          <button class="primary-button" id="start-button" type="submit">
-            <span>Pornește traducerea</span>
-            <span class="button-arrow">↗</span>
+          <button type="submit" class="primary-button" id="start-button">
+            <span id="start-label">Pornește traducerea</span><b>↗</b>
           </button>
-          <p class="privacy-note"><span class="lock-icon">⌑</span> Fișierul rămâne pe calculatorul tău. Aplicația trimite textul doar către Ollama local.</p>
+          <p class="privacy-note">⌑ Documentul este procesat local. Cererile de model merg la serverul Ollama configurat pe calculator.</p>
         </form>
 
-        <aside class="side-column">
-          <section class="panel process-panel">
-            <div class="section-kicker">PIPELINE</div>
-            <h2>Ce se întâmplă cu textul?</h2>
-            <div class="pipeline">
-              <div class="pipeline-step">
-                <span class="pipeline-icon">01</span>
-                <div><strong>Extragere</strong><small>PDF, EPUB, DOCX sau text</small></div>
-              </div>
-              <div class="pipeline-connector"></div>
-              <div class="pipeline-step">
-                <span class="pipeline-icon active">02</span>
-                <div><strong>TranslateGemma</strong><small>Traducere pe fragmente</small></div>
-              </div>
-              <div class="pipeline-connector"></div>
-              <div class="pipeline-step">
-                <span class="pipeline-icon">03</span>
-                <div><strong>Muse Glimmer</strong><small>Verificare sens și stil</small></div>
-              </div>
-              <div class="pipeline-connector"></div>
-              <div class="pipeline-step">
-                <span class="pipeline-icon">04</span>
-                <div><strong>Corectare</strong><small>Doar pasajele semnalate</small></div>
-              </div>
-              <div class="pipeline-connector"></div>
-              <div class="pipeline-step">
-                <span class="pipeline-icon">05</span>
-                <div><strong>Export</strong><small>DOCX și TXT</small></div>
-              </div>
+        <aside class="side">
+          <section class="panel side-panel">
+            <small class="green-kicker">PIPELINE</small>
+            <h2>Din document în EPUB</h2>
+            <div class="steps">
+              <div><i>01</i><span><b>Extragere</b><small>Text PDF / capitole EPUB</small></span></div>
+              <div><i>02</i><span><b>OCR selectiv</b><small>DeepSeek doar pe pagini scanate</small></span></div>
+              <div><i>03</i><span><b>Glosar</b><small>Personaje, locuri, termeni</small></span></div>
+              <div><i>04</i><span><b>Traducere</b><small>Gemma 4 + verificări automate</small></span></div>
+              <div><i>05</i><span><b>Audit bilingv</b><small>EN + draft RO, cu checkpoint SQLite</small></span></div>
+              <div><i>06</i><span><b>EPUB final</b><small>Capitole, italice, stilizare simplă</small></span></div>
             </div>
-            <div class="tip-card">
-              <span class="tip-star">✳</span>
-              <p>Modelele sunt încărcate pe rând, pentru a limita consumul de memorie pe Mac.</p>
-            </div>
+            <div class="tip"><b>✳</b><p>Textul nativ din PDF și EPUB este preferat. DeepSeek-OCR este chemat doar pentru paginile scanate.</p></div>
           </section>
 
-          <section class="panel info-panel">
-            <div class="section-kicker">NOTE</div>
-            <div class="info-row">
-              <span class="info-symbol">⌂</span>
-              <div><strong>Local-first</strong><p>Serverul web ascultă doar pe 127.0.0.1.</p></div>
-            </div>
-            <div class="info-row">
-              <span class="info-symbol">Aa</span>
-              <div><strong>Text, nu facsimil</strong><p>Nu păstrează designul paginilor, imaginile sau notele complexe.</p></div>
-            </div>
-            <div class="info-row">
-              <span class="info-symbol">✓</span>
-              <div><strong>Verificare asistată</strong><p>Auditorul poate greși. Pasajele controversate merită citite de tine.</p></div>
-            </div>
+          <section class="panel side-panel notes">
+            <small class="green-kicker">DE ȘTIUT</small>
+            <div><b>Reluare automată</b><p>Checkpoint-urile păstrează fragmentele deja traduse și auditate, într-o bază SQLite.</p></div>
+            <div><b>Sanity checks</b><p>Verifică lungimea, paragrafele și termenii din glosar; fragmentele problematice apar în raport.</p></div>
+            <div><b>Fallback OCR</b><p>Tesseract și Paddle sunt opționale. Pentru acestea sunt necesare dependențe separate.</p></div>
+            <div><b>Limitări</b><p>PDF-ul rezultat nu reproduce fidel pagina, fonturile sau ilustrațiile. Se exportă un EPUB curat, orientat pe text.</p></div>
           </section>
         </aside>
       </section>
 
       <section class="panel progress-panel hidden" id="progress-panel">
-        <div class="panel-heading">
-          <div>
-            <div class="section-kicker">03 / PROCESARE</div>
-            <h2 id="job-title">Se pregătește documentul</h2>
-            <p class="progress-message" id="job-message">Aștept...</p>
-          </div>
-          <span class="job-status" id="job-status">În așteptare</span>
+        <div class="section-head">
+          <div><small>05 / RUN STATUS</small><h2 id="job-title">Procesare</h2><p id="job-message">Se inițializează...</p></div>
+          <span class="status-tag" id="job-status">În așteptare</span>
         </div>
-        <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
-        <div class="progress-meta"><span id="phase-label">În așteptare</span><strong id="progress-percent">0%</strong></div>
-
-        <div class="result-summary hidden" id="result-summary">
-          <div class="summary-metric"><strong id="issue-high">0</strong><span>critice</span></div>
-          <div class="summary-metric"><strong id="issue-medium">0</strong><span>medii</span></div>
-          <div class="summary-metric"><strong id="issue-low">0</strong><span>minore</span></div>
-          <div class="summary-metric"><strong id="revision-count">0</strong><span>runde de corectare</span></div>
-        </div>
-
+        <div class="progress-track"><div id="progress-fill"></div></div>
+        <div class="progress-caption"><span id="phase-label">În așteptare</span><b id="progress-percent">0%</b></div>
         <div class="download-row hidden" id="download-row">
-          <a class="download-button" id="download-docx" href="#">Descarcă DOCX <span>↓</span></a>
-          <a class="download-button secondary" id="download-txt" href="#">Descarcă TXT <span>↓</span></a>
-          <a class="download-link" id="download-report" href="#">Raport audit JSON</a>
+          <a id="download-main" class="download-main" href="#">Descarcă rezultatul <b>↓</b></a>
+          <a id="download-report" class="download-secondary hidden" href="#">Raport audit ↓</a>
         </div>
-        <div class="action-row">
-          <button type="button" class="danger-button hidden" id="cancel-button">Anulează procesarea</button>
-          <button type="button" class="text-button hidden" id="delete-button">Șterge jobul și fișierele</button>
-        </div>
-
-        <div class="log-wrap">
-          <div class="log-heading"><span>ACTIVITATE</span><span id="log-count">0 mesaje</span></div>
-          <div class="log-list" id="log-list"><div class="empty-log">Jurnalul procesării va apărea aici.</div></div>
-        </div>
-        <div class="issue-list-wrap hidden" id="issue-list-wrap">
-          <h3>Pasaje rămase pentru verificare</h3>
-          <div id="issue-list"></div>
-        </div>
+        <div class="action-row"><button type="button" id="cancel-button" class="cancel-button hidden">Anulează</button><button type="button" id="delete-button" class="link-button hidden">Șterge jobul și fișierele</button></div>
+        <div class="log-head"><span>ACTIVITATE</span><small id="log-count">0 mesaje</small></div>
+        <div class="log-list" id="log-list"><p>Jurnalul va apărea aici.</p></div>
       </section>
     </main>
-
-    <footer>
-      <span>TRANSLATE BOOK <span class="footer-dot">·</span> LOCAL TOOL</span>
-      <span>Built for your own reading workflow.</span>
-    </footer>
+    <footer><span>TRANSLATE BOOK <i>·</i> LOCAL TOOL</span><span>Built for your own reading workflow.</span></footer>
   </div>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
