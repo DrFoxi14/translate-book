@@ -14,13 +14,8 @@ from book_translator import (
 
 
 def test_chunker_keeps_all_paragraphs_and_splits_large_chapter():
-    chapter = Chapter(
-        1,
-        "Chapter 1",
-        "\n\n".join(["A" * 280, "B" * 280, "C" * 280]),
-    )
+    chapter = Chapter(1, "Chapter 1", "\n\n".join(["A" * 280, "B" * 280, "C" * 280]))
     chunks = Chunker(max_chars=500).chunk_chapter(chapter)
-
     assert len(chunks) == 3
     assert [chunk.text for chunk in chunks] == ["A" * 280, "B" * 280, "C" * 280]
     assert [chunk.chunk_idx for chunk in chunks] == [0, 1, 2]
@@ -29,7 +24,6 @@ def test_chunker_keeps_all_paragraphs_and_splits_large_chapter():
 def test_sanity_checker_detects_empty_and_paragraph_collapse():
     checker = SanityChecker()
     chunk = Chunk(1, 0, "prose", "First paragraph.\n\nSecond paragraph.")
-
     assert checker.check(chunk, "", {}) == ["Traducerea este goală."]
     issues = checker.check(chunk, "First paragraph. Second paragraph.", {})
     assert any("Paragrafe lipite" in issue for issue in issues)
@@ -46,14 +40,9 @@ def test_checkpoint_store_resumes_same_model_and_invalidates_changed_model(tmp_p
     store = CheckpointStore(tmp_path / "progress.db")
     chunk = Chunk(2, 0, "prose", "A short source paragraph.")
     store.save_chunk(
-        chunk,
-        "Un paragraf sursă scurt.",
-        model="gemma4:31b",
-        audited=True,
-        needs_review=False,
-        review_note="",
+        chunk, "Un paragraf sursă scurt.", model="gemma4:31b",
+        audited=True, needs_review=False, review_note="",
     )
-
     cached = store.get_chunk(chunk, "gemma4:31b")
     assert cached is not None
     assert cached.translated_text == "Un paragraf sursă scurt."
@@ -69,7 +58,6 @@ def test_markdown_parser_preserves_paragraphs_and_italics():
         "<p>Second paragraph.</p></body></html>"
     )
     result = parser.get_markdown()
-
     assert "First *italic phrase*." in result
     assert "Second paragraph." in result
     assert "\n\n" in result
@@ -78,7 +66,6 @@ def test_markdown_parser_preserves_paragraphs_and_italics():
 def test_chapter_splitter_detects_standard_chapter_headings():
     text = "Opening text.\n\nCHAPTER 1\n\nFirst chapter text.\n\nCHAPTER 2\n\nSecond chapter text."
     chapters = ChapterSplitter()._from_headings(text)
-
     assert len(chapters) == 3
     assert chapters[1].title_en == "CHAPTER 1"
     assert "First chapter text." in chapters[1].markdown_en
@@ -95,5 +82,6 @@ def test_glossary_json_parser_reads_model_output():
 
 
 def test_glossary_json_parser_handles_markdown_fence():
-    fenced = chr(96) * 3 + 'json\n{"Rivendell": "Rivendell"}\n' + chr(96) * 3
-    assert GlossaryBuilder.parse_dict(fenced) == {"Rivendell": "Rivendell"}
+    fence = chr(96) * 3
+    value = fence + 'json\n{"Rivendell": "Rivendell"}\n' + fence
+    assert GlossaryBuilder.parse_dict(value) == {"Rivendell": "Rivendell"}
