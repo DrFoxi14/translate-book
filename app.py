@@ -271,7 +271,7 @@ async def create_job(
             command.append("--no-audit-think")
         if think:
             command.append("--think")
-        chapter_numbers = re.findall(r"\\d+", retranslate_chapters)
+        chapter_numbers = re.findall(r"\d+", retranslate_chapters)
         if chapter_numbers:
             if any(int(number) < 1 or int(number) > 10000 for number in chapter_numbers):
                 raise HTTPException(400, "Numerele capitolelor trebuie să fie între 1 și 10000.")
