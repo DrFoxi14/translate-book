@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import threading
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -14,364 +16,348 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from docx import Document
 
-from extractors import SUPPORTED_EXTENSIONS, extract_paragraphs
-from translator import JobCancelled, list_local_models, translate_document
+from book_translator import list_ollama_models
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
-
 DATA_DIR = Path(os.getenv("DATA_DIR", str(ROOT / "data"))).expanduser()
+GLOSSARY_DIR = DATA_DIR / "glossaries"
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "100"))
-MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8765"))
-
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+GLOSSARY_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Translate Book", version="0.1.0")
+app = FastAPI(title="Translate Book", version="0.2.0")
 app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
-
 JOBS: dict[str, dict[str, Any]] = {}
-JOBS_LOCK = threading.RLock()
+LOCK = threading.RLock()
 
 
-def _now() -> str:
+def now() -> str:
     return datetime.now().astimezone().strftime("%H:%M:%S")
 
 
-def _log(job_id: str, message: str) -> None:
-    with JOBS_LOCK:
+def safe_stem(filename: str) -> str:
+    value = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(filename).stem).strip("-._")
+    return (value or "document")[:70]
+
+
+def log_line(job_id: str, message: str) -> None:
+    with LOCK:
         job = JOBS.get(job_id)
-        if job is not None:
-            job.setdefault("logs", []).append({"time": _now(), "message": str(message)})
-            job["logs"] = job["logs"][-100:]
+        if job:
+            job.setdefault("logs", []).append({"time": now(), "message": message.rstrip()})
+            job["logs"] = job["logs"][-250:]
 
 
-def _progress(job_id: str, phase: str, done: int, total: int, message: str) -> None:
-    total = max(1, total)
-    ratio = max(0.0, min(1.0, done / total))
-    phase_ranges = {
-        "Traducere": (0, 48),
-        "Verificare": (48, 72),
-        "Corectare": (72, 90),
-    }
-    start, end = phase_ranges.get(phase, (90, 98))
-    percent = int(start + (end - start) * ratio)
-    with JOBS_LOCK:
-        job = JOBS.get(job_id)
-        if job is not None:
-            job.update({
-                "phase": phase,
-                "phase_done": done,
-                "phase_total": total,
-                "progress": max(job.get("progress", 0), min(percent, 98)),
-                "message": message,
-            })
-
-
-def _cancelled(job_id: str) -> bool:
-    with JOBS_LOCK:
-        job = JOBS.get(job_id)
-        return bool(job and job.get("cancel_requested"))
-
-
-def _safe_stem(filename: str) -> str:
-    stem = Path(filename).stem
-    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("-._")
-    return (stem or "document")[:70]
-
-
-def _public_job(job: dict[str, Any]) -> dict[str, Any]:
+def public_job(job: dict[str, Any]) -> dict[str, Any]:
     keys = (
-        "job_id", "filename", "status", "phase", "phase_done", "phase_total",
-        "progress", "message", "logs", "error", "created_at", "completed_at",
-        "issue_counts", "revisions_done", "chunks", "paragraph_count",
-        "structure_warnings", "download_ready",
+        "job_id", "filename", "mode", "status", "phase", "progress", "message",
+        "logs", "error", "created_at", "completed_at", "download_ready",
+        "output_epub_name", "glossary_name",
     )
     return {key: job.get(key) for key in keys if key in job}
 
 
-def _run_job(
-    job_id: str,
-    source_path: str,
-    original_filename: str,
-    source_language: str,
-    target_language: str,
-    translator_model: str,
-    reviewer_model: str,
-    max_revisions: int,
+def _run_cli(
+    job_id: str, command: list[str], mode: str, folder: Path,
+    workspace: Path, output_epub: Path | None, glossary: Path,
 ) -> None:
-    with JOBS_LOCK:
+    with LOCK:
         if job_id not in JOBS:
             return
-        JOBS[job_id].update({
-            "status": "running",
-            "phase": "Pregătire",
-            "progress": 1,
-            "message": "Citesc documentul...",
-        })
-
+        JOBS[job_id].update(status="running", phase="Pornire", progress=2, message="Pornesc pipeline-ul local.")
     try:
-        _log(job_id, f"Fișier primit: {original_filename}")
-        paragraphs = extract_paragraphs(source_path)
-        if len(paragraphs) > 50000:
-            raise ValueError("Documentul are peste 50.000 de paragrafe. Împarte-l în volume mai mici.")
-        _log(job_id, f"Extrase {len(paragraphs)} paragrafe. Încep traducerea locală.")
-
-        result = translate_document(
-            paragraphs,
-            translator_model=translator_model,
-            reviewer_model=reviewer_model,
-            source_language=source_language,
-            target_language=target_language,
-            max_revisions=max_revisions,
-            progress=lambda phase, done, total, message: _progress(job_id, phase, done, total, message),
-            log=lambda message: _log(job_id, message),
-            cancelled=lambda: _cancelled(job_id),
+        log_line(job_id, "Rulez pipeline-ul local book_translator.py.")
+        process = subprocess.Popen(
+            command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
         )
-
-        if _cancelled(job_id):
-            raise JobCancelled("Job anulat de utilizator.")
-
-        output_folder = Path(source_path).parent
-        stem = _safe_stem(original_filename)
-        docx_path = output_folder / f"{stem}-translated.docx"
-        txt_path = output_folder / f"{stem}-translated.txt"
-        report_path = output_folder / "review-report.json"
-
-        translated_paragraphs = result["paragraphs"]
-        text_output = "\n\n".join(translated_paragraphs).strip() + "\n"
-        txt_path.write_text(text_output, encoding="utf-8")
-
-        document = Document()
-        for paragraph in translated_paragraphs:
-            document.add_paragraph(paragraph)
-        document.save(docx_path)
-
-        report_path.write_text(
-            json.dumps({
-                "issue_counts": result["issue_counts"],
-                "issues": result["issues"],
-                "revisions_done": result["revisions_done"],
-                "chunks": result["chunks"],
-                "paragraph_count": result["paragraph_count"],
-                "structure_warnings": result["structure_warnings"],
-            }, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-
-        issue_counts = result["issue_counts"]
-        _log(
-            job_id,
-            "Proces terminat. Probleme rămase: "
-            f"{issue_counts['high']} critice, {issue_counts['medium']} medii, {issue_counts['low']} minore."
-        )
-        with JOBS_LOCK:
+        with LOCK:
             if job_id in JOBS:
-                JOBS[job_id].update({
-                    "status": "completed",
-                    "phase": "Gata",
-                    "progress": 100,
-                    "message": "Traducerea a fost exportată.",
-                    "completed_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-                    "docx_path": str(docx_path),
-                    "txt_path": str(txt_path),
-                    "report_path": str(report_path),
-                    "download_ready": True,
-                    "issue_counts": issue_counts,
-                    "revisions_done": result["revisions_done"],
-                    "chunks": result["chunks"],
-                    "paragraph_count": result["paragraph_count"],
-                    "structure_warnings": result["structure_warnings"],
-                    "issues": result["issues"],
-                })
-    except JobCancelled as exc:
-        _log(job_id, str(exc))
-        with JOBS_LOCK:
-            if job_id in JOBS:
-                JOBS[job_id].update({"status": "cancelled", "phase": "Anulat", "message": str(exc)})
+                JOBS[job_id]["process"] = process
+
+        assert process.stdout is not None
+        for line in process.stdout:
+            clean = line.rstrip()
+            log_line(job_id, clean)
+            with LOCK:
+                job = JOBS.get(job_id)
+                if job:
+                    if "[Glosar]" in clean or "Glosar salvat" in clean:
+                        job["phase"] = "Glosar"
+                        job["progress"] = max(job["progress"], 20)
+                    elif "OCR" in clean or "pagina" in clean.casefold() and "scan" in clean.casefold():
+                        job["phase"] = "OCR"
+                        job["progress"] = max(job["progress"], 8)
+                    elif "Analizez PDF" in clean or "EPUB extras" in clean:
+                        job["phase"] = "Extragere"
+                        job["progress"] = max(job["progress"], 5)
+                    elif "Audit bilingv" in clean:
+                        job["phase"] = "Audit"
+                        job["progress"] = max(job["progress"], 55)
+                    elif "[Capitol " in clean or "Traduc" in clean:
+                        job["phase"] = "Traducere"
+                        job["progress"] = max(job["progress"], 25)
+                    elif "EPUB exportat" in clean:
+                        job["phase"] = "Export"
+                        job["progress"] = max(job["progress"], 95)
+                    if clean:
+                        job["message"] = clean[-250:]
+                    if job.get("cancel_requested") and process.poll() is None:
+                        process.terminate()
+
+        return_code = process.wait()
+        with LOCK:
+            job = JOBS.get(job_id)
+            if not job:
+                return
+            cancelled = bool(job.get("cancel_requested"))
+            job.pop("process", None)
+
+        if cancelled:
+            with LOCK:
+                JOBS[job_id].update(status="cancelled", phase="Anulat", message="Procesarea a fost oprită.")
+            return
+        if return_code != 0:
+            with LOCK:
+                JOBS[job_id].update(
+                    status="failed", phase="Eroare", message="Pipeline-ul s-a oprit cu eroare.",
+                    error=f"book_translator.py a returnat codul {return_code}. Consultă jurnalul.",
+                )
+            return
+
+        download_data: dict[str, Any] = {}
+        if mode == "translate":
+            if not output_epub or not output_epub.is_file():
+                raise RuntimeError("EPUB-ul rezultat nu a fost găsit.")
+            report = workspace / "review_report.md"
+            download_data = {
+                "output_epub": str(output_epub),
+                "output_epub_name": output_epub.name,
+                "report_path": str(report) if report.is_file() else None,
+            }
+        elif mode == "glossary":
+            if not glossary.is_file():
+                raise RuntimeError("glossary.json nu a fost găsit.")
+            download_data = {"glossary_path": str(glossary), "glossary_name": glossary.name}
+        else:
+            markdown_dir = workspace / "chapters_en"
+            archive = folder / "source-markdown.zip"
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
+                for path in markdown_dir.glob("*.md"):
+                    zipped.write(path, arcname=path.name)
+            download_data = {"markdown_zip": str(archive)}
+
+        with LOCK:
+            JOBS[job_id].update(
+                status="completed", phase="Gata", progress=100,
+                message="Procesarea s-a încheiat.", completed_at=datetime.now().astimezone().isoformat(),
+                download_ready=True, **download_data,
+            )
+        log_line(job_id, "Job finalizat cu succes.")
     except Exception as exc:
-        _log(job_id, f"Eroare: {exc}")
-        with JOBS_LOCK:
+        log_line(job_id, f"Eroare: {exc}")
+        with LOCK:
             if job_id in JOBS:
-                JOBS[job_id].update({
-                    "status": "failed",
-                    "phase": "Eroare",
-                    "message": "Procesarea a eșuat.",
-                    "error": str(exc),
-                })
+                JOBS[job_id].pop("process", None)
+                JOBS[job_id].update(status="failed", phase="Eroare", message="Procesarea a eșuat.", error=str(exc))
 
 
 @app.get("/", response_class=HTMLResponse)
 def index() -> HTMLResponse:
-    html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-    return HTMLResponse(html)
-
-
-@app.get("/api/health")
-def health() -> dict[str, Any]:
-    models = list_local_models()
-    return {
-        "app": "Translate Book",
-        "ollama_ok": models["ok"],
-        "ollama_url": models["base_url"],
-        "model_count": len(models["models"]),
-        "error": models.get("error"),
-    }
+    return HTMLResponse((ROOT / "static" / "index.html").read_text(encoding="utf-8"))
 
 
 @app.get("/api/models")
 def models() -> dict[str, Any]:
-    return list_local_models()
+    try:
+        return {"ok": True, "models": list_ollama_models(OLLAMA_URL), "base_url": OLLAMA_URL}
+    except Exception as exc:
+        return {"ok": False, "models": [], "base_url": OLLAMA_URL, "error": str(exc)}
+
+
+@app.get("/api/glossaries")
+def glossaries() -> dict[str, Any]:
+    return {"glossaries": sorted(path.name for path in GLOSSARY_DIR.glob("*.json"))}
 
 
 @app.post("/api/jobs")
 async def create_job(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    source_language: str = Form("English (en)"),
-    target_language: str = Form("Romanian (ro)"),
-    translator_model: str = Form("translategemma:27b"),
-    reviewer_model: str = Form("muse-glimmer:30b-mlx"),
-    max_revisions: int = Form(1),
+    mode: str = Form("translate"),
+    model: str = Form("gemma4:31b"),
+    audit_model: str = Form(""),
+    ocr_engine: str = Form("deepseek"),
+    ocr_model: str = Form("deepseek-ocr"),
+    ocr_dpi: int = Form(250),
+    chunk_chars: int = Form(2600),
+    num_ctx: int = Form(8192),
+    audit: bool = Form(True),
+    audit_think: bool = Form(True),
+    think: bool = Form(False),
+    glossary_name: str = Form(""),
+    title: str = Form(""),
+    author: str = Form(""),
     rights_confirmed: bool = Form(False),
 ) -> dict[str, str]:
     if not rights_confirmed:
-        raise HTTPException(
-            status_code=400,
-            detail="Confirmă că ai dreptul să traduci documentul sau că acesta este în domeniul public.",
-        )
-
+        raise HTTPException(400, "Confirmă că ai dreptul să traduci documentul sau că este în domeniul public.")
+    if mode not in {"translate", "glossary", "extract"}:
+        raise HTTPException(400, "Mod de lucru necunoscut.")
     filename = Path(file.filename or "document").name
-    extension = Path(filename).suffix.lower()
-    if extension not in SUPPORTED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail="Format nesuportat. Folosește PDF, EPUB, DOCX, TXT sau MD.",
-        )
+    extension = Path(filename).suffix.casefold()
+    if extension not in {".pdf", ".epub"}:
+        raise HTTPException(400, "Încarcă un PDF sau EPUB.")
+    if ocr_engine not in {"deepseek", "tesseract", "paddle"} or not model.strip() or not ocr_model.strip():
+        raise HTTPException(400, "Verifică numele modelelor și motorul OCR.")
+    if not 100 <= ocr_dpi <= 600 or not 800 <= chunk_chars <= 10000:
+        raise HTTPException(400, "Setările OCR/chunk sunt în afara intervalului permis.")
+    if not 2048 <= num_ctx <= 262144:
+        raise HTTPException(400, "num_ctx trebuie să fie între 2048 și 262144.")
 
-    if not translator_model.strip() or not reviewer_model.strip():
-        raise HTTPException(status_code=400, detail="Completează ambele modele Ollama.")
-
-    if translator_model.strip() == reviewer_model.strip():
-        raise HTTPException(
-            status_code=400,
-            detail="Alege modele diferite pentru traducere și verificare.",
-        )
-
-    if max_revisions not in (0, 1, 2):
-        raise HTTPException(status_code=400, detail="Numărul de corectări trebuie să fie 0, 1 sau 2.")
-
-    content = await file.read(MAX_UPLOAD_BYTES + 1)
-    if not content:
-        raise HTTPException(status_code=400, detail="Fișierul este gol.")
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Fișier prea mare. Limita configurată este {MAX_UPLOAD_MB} MB.",
-        )
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    if not data:
+        raise HTTPException(400, "Fișierul este gol.")
+    if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(413, f"Limita de încărcare este {MAX_UPLOAD_MB} MB.")
 
     job_id = uuid4().hex
-    job_folder = DATA_DIR / job_id
-    job_folder.mkdir(parents=True, exist_ok=False)
-    source_path = job_folder / ("source" + extension)
-    source_path.write_bytes(content)
+    folder = DATA_DIR / job_id
+    folder.mkdir(parents=True)
+    source = folder / ("source" + extension)
+    source.write_bytes(data)
+    workspace = folder / "workspace"
+    workspace.mkdir()
+    stem = safe_stem(filename)
+    glossary = GLOSSARY_DIR / f"{stem}.glossary.json"
 
-    with JOBS_LOCK:
+    if mode == "translate" and glossary_name:
+        selected = GLOSSARY_DIR / Path(glossary_name).name
+        if not selected.is_file() or selected.suffix.casefold() != ".json":
+            raise HTTPException(400, "Glosarul selectat nu există.")
+        glossary = selected
+
+    output_epub = folder / f"{stem}_RO.epub"
+    command = [
+        sys.executable, str(ROOT / "book_translator.py"), str(source),
+        "--workspace", str(workspace), "--model", model.strip(),
+        "--ocr-engine", ocr_engine, "--ocr-model", ocr_model.strip(),
+        "--ocr-dpi", str(ocr_dpi), "--chunk-chars", str(chunk_chars),
+        "--num-ctx", str(num_ctx), "--ollama-url", OLLAMA_URL,
+    ]
+    if audit_model.strip():
+        command += ["--audit-model", audit_model.strip()]
+    if mode == "glossary":
+        command += ["--build-glossary", "--glossary", str(glossary)]
+    elif mode == "extract":
+        command += ["--extract-only"]
+    else:
+        command += ["--output", str(output_epub), "--glossary", str(glossary)]
+        if title.strip():
+            command += ["--title", title.strip()]
+        if author.strip():
+            command += ["--author", author.strip()]
+        if audit:
+            command.append("--audit")
+        if not audit_think:
+            command.append("--no-audit-think")
+        if think:
+            command.append("--think")
+
+    with LOCK:
         JOBS[job_id] = {
-            "job_id": job_id,
-            "filename": filename,
-            "status": "queued",
-            "phase": "În coadă",
-            "phase_done": 0,
-            "phase_total": 1,
-            "progress": 0,
+            "job_id": job_id, "filename": filename, "mode": mode,
+            "status": "queued", "phase": "În coadă", "progress": 0,
             "message": "Job adăugat în coadă.",
-            "logs": [{"time": _now(), "message": "Job creat."}],
-            "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "cancel_requested": False,
-            "download_ready": False,
-            "folder": str(job_folder),
+            "logs": [{"time": now(), "message": "Document primit."}],
+            "created_at": datetime.now().astimezone().isoformat(),
+            "cancel_requested": False, "download_ready": False, "folder": str(folder),
         }
-
     background_tasks.add_task(
-        _run_job,
-        job_id,
-        str(source_path),
-        filename,
-        source_language.strip(),
-        target_language.strip(),
-        translator_model.strip(),
-        reviewer_model.strip(),
-        max_revisions,
+        _run_cli, job_id, command, mode, folder, workspace, output_epub, glossary
     )
     return {"job_id": job_id}
 
 
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str) -> dict[str, Any]:
-    with JOBS_LOCK:
+    with LOCK:
         job = JOBS.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="Jobul nu există.")
-        response = _public_job(job)
-        if job.get("status") == "completed":
-            response["issues"] = job.get("issues", [])
-        return response
+        if not job:
+            raise HTTPException(404, "Jobul nu există.")
+        return public_job(job)
 
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str) -> dict[str, str]:
-    with JOBS_LOCK:
+    with LOCK:
         job = JOBS.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="Jobul nu există.")
+        if not job:
+            raise HTTPException(404, "Jobul nu există.")
         if job.get("status") not in {"queued", "running"}:
-            raise HTTPException(status_code=409, detail="Jobul nu mai poate fi anulat.")
+            raise HTTPException(409, "Jobul nu mai poate fi anulat.")
         job["cancel_requested"] = True
+        process = job.get("process")
+        if process and process.poll() is None:
+            process.terminate()
     return {"status": "cancellation_requested"}
 
 
 @app.get("/api/jobs/{job_id}/download/{kind}")
 def download_job_file(job_id: str, kind: str) -> FileResponse:
-    if kind not in {"docx", "txt", "report"}:
-        raise HTTPException(status_code=404, detail="Tip de fișier necunoscut.")
-    with JOBS_LOCK:
+    with LOCK:
         job = JOBS.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="Jobul nu există.")
+        if not job:
+            raise HTTPException(404, "Jobul nu există.")
         if job.get("status") != "completed":
-            raise HTTPException(status_code=409, detail="Fișierul nu este încă pregătit.")
-        path_key = {"docx": "docx_path", "txt": "txt_path", "report": "report_path"}[kind]
-        path = Path(job[path_key])
+            raise HTTPException(409, "Fișierul nu este gata.")
+        paths = {
+            "epub": job.get("output_epub"),
+            "glossary": job.get("glossary_path"),
+            "report": job.get("report_path"),
+            "markdown": job.get("markdown_zip"),
+        }
+        value = paths.get(kind)
+    if not value:
+        raise HTTPException(404, "Fișierul nu este disponibil pentru acest job.")
+    path = Path(value)
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="Fișierul exportat nu a fost găsit.")
+        raise HTTPException(404, "Fișierul exportat nu a fost găsit.")
     media = {
-        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "txt": "text/plain; charset=utf-8",
-        "report": "application/json",
+        "epub": "application/epub+zip", "glossary": "application/json",
+        "report": "text/markdown; charset=utf-8", "markdown": "application/zip",
     }[kind]
     return FileResponse(path, filename=path.name, media_type=media)
 
 
+@app.get("/api/glossaries/{name}/download")
+def download_glossary(name: str) -> FileResponse:
+    path = GLOSSARY_DIR / Path(name).name
+    if not path.is_file() or path.suffix.casefold() != ".json":
+        raise HTTPException(404, "Glosarul nu există.")
+    return FileResponse(path, filename=path.name, media_type="application/json")
+
+
 @app.delete("/api/jobs/{job_id}")
 def delete_job(job_id: str) -> dict[str, str]:
-    with JOBS_LOCK:
+    with LOCK:
         job = JOBS.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="Jobul nu există.")
+        if not job:
+            raise HTTPException(404, "Jobul nu există.")
         if job.get("status") in {"queued", "running"}:
-            raise HTTPException(status_code=409, detail="Anulează jobul și așteaptă oprirea înainte de ștergere.")
+            raise HTTPException(409, "Anulează jobul și așteaptă oprirea.")
         folder = Path(job.get("folder", ""))
         JOBS.pop(job_id, None)
-    if folder.exists() and folder.is_dir() and DATA_DIR in folder.parents:
+    if folder.is_dir() and DATA_DIR in folder.parents:
         shutil.rmtree(folder, ignore_errors=True)
     return {"status": "deleted"}
 
 
 if __name__ == "__main__":
     import uvicorn
-
     uvicorn.run("app:app", host=HOST, port=PORT, reload=False)
