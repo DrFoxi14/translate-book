@@ -6,6 +6,7 @@ import argparse
 import base64
 import hashlib
 import html
+import io
 import json
 import logging
 import re
@@ -322,13 +323,12 @@ class OcrBackend:
 
     @staticmethod
     def _clean(text: str) -> str:
+        text = OcrBackend.TAG_RE.sub("", text)
+        text = re.sub(r"\[\[\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\]\]", "", text)
         text = re.sub(r"([A-Za-z])-\n([a-z])", r"\1\2", text)
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         text = re.sub(r"[ \t]+\n", "\n", text)
         return re.sub(r"\n{3,}", "\n\n", text).strip()
-
-
-import io  # used for optional OCR fallbacks
 
 
 class PdfExtractor:
