@@ -204,6 +204,7 @@ async def create_job(
     glossary_name: str = Form(""),
     title: str = Form(""),
     author: str = Form(""),
+    retranslate_chapters: str = Form(""),
     rights_confirmed: bool = Form(False),
 ) -> dict[str, str]:
     if not rights_confirmed:
@@ -270,6 +271,11 @@ async def create_job(
             command.append("--no-audit-think")
         if think:
             command.append("--think")
+        chapter_numbers = re.findall(r"\\d+", retranslate_chapters)
+        if chapter_numbers:
+            if any(int(number) < 1 or int(number) > 10000 for number in chapter_numbers):
+                raise HTTPException(400, "Numerele capitolelor trebuie să fie între 1 și 10000.")
+            command += ["--retranslate-chapter", *chapter_numbers]
 
     with LOCK:
         JOBS[job_id] = {
