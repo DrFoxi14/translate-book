@@ -17,6 +17,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
       - name: Compile Python files
-        run: python -m compileall -q app.py translator.py extractors.py
+        run: python -m compileall -q app.py book_translator.py
       - name: Run unit tests
         run: pytest -q
