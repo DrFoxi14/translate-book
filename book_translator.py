@@ -169,7 +169,10 @@ class CheckpointStore:
     ) -> None:
         with self.conn:
             self.conn.execute("""
-                INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO chunks (
+                    chapter_idx,chunk_idx,block_type,source_hash,source_text,translated_text,
+                    audited,needs_review,review_note,model,audit_model,updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(chapter_idx,chunk_idx) DO UPDATE SET
                     block_type=excluded.block_type, source_hash=excluded.source_hash,
                     source_text=excluded.source_text, translated_text=excluded.translated_text,
