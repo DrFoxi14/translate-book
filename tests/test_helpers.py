@@ -1,51 +1,99 @@
 from pathlib import Path
 
-from extractors import extract_paragraphs
-from translator import _language, _make_chunks, _marked, _parse_marked
+from book_translator import (
+    Chapter,
+    ChapterSplitter,
+    CheckpointStore,
+    Chunk,
+    Chunker,
+    GlossaryBuilder,
+    HtmlToMarkdownParser,
+    OcrBackend,
+    SanityChecker,
+)
 
 
-def test_language_codes_are_read_from_label():
-    assert _language("English (en)", "en") == ("English", "en")
-    assert _language("Romanian (ro)", "ro") == ("Romanian", "ro")
+def test_chunker_keeps_all_paragraphs_and_splits_large_chapter():
+    chapter = Chapter(
+        1,
+        "Chapter 1",
+        "\n\n".join(["A" * 280, "B" * 280, "C" * 280]),
+    )
+    chunks = Chunker(max_chars=500).chunk_chapter(chapter)
+
+    assert len(chunks) == 3
+    assert [chunk.text for chunk in chunks] == ["A" * 280, "B" * 280, "C" * 280]
+    assert [chunk.chunk_idx for chunk in chunks] == [0, 1, 2]
 
 
-def test_language_names_have_common_aliases():
-    assert _language("română", "ro") == ("Romanian", "ro")
-    assert _language("Deutsch", "en") == ("German", "de")
+def test_sanity_checker_detects_empty_and_paragraph_collapse():
+    checker = SanityChecker()
+    chunk = Chunk(1, 0, "prose", "First paragraph.\n\nSecond paragraph.")
+
+    assert checker.check(chunk, "", {}) == ["Traducerea este goală."]
+    issues = checker.check(chunk, "First paragraph. Second paragraph.", {})
+    assert any("Paragrafe lipite" in issue for issue in issues)
 
 
-def test_marked_paragraphs_round_trip():
-    items = [(0, "The door was open."), (1, "The room was silent.")]
-    rendered = _marked(items)
-    translated = rendered.replace("The door was open.", "Ușa era deschisă.")
-    translated = translated.replace("The room was silent.", "Camera era tăcută.")
-    parsed = _parse_marked(translated, [0, 1])
-
-    assert parsed == {
-        0: "Ușa era deschisă.",
-        1: "Camera era tăcută.",
-    }
+def test_sanity_checker_accepts_romanian_diacritics_and_inflection():
+    checker = SanityChecker()
+    chunk = Chunk(1, 0, "prose", "Judea was a region.")
+    issues = checker.check(chunk, "Iudeei i se spunea astfel.", {"Judea": "Iudeea"})
+    assert not any("glosar" in issue.casefold() for issue in issues)
 
 
-def test_plain_paragraph_fallback_keeps_boundaries():
-    parsed = _parse_marked("Salut!\n\nCe faci?", [0, 1])
-    assert parsed == {0: "Salut!", 1: "Ce faci?"}
+def test_checkpoint_store_resumes_same_model_and_invalidates_changed_model(tmp_path: Path):
+    store = CheckpointStore(tmp_path / "progress.db")
+    chunk = Chunk(2, 0, "prose", "A short source paragraph.")
+    store.save_chunk(
+        chunk,
+        "Un paragraf sursă scurt.",
+        model="gemma4:31b",
+        audited=True,
+        needs_review=False,
+        review_note="",
+    )
+
+    cached = store.get_chunk(chunk, "gemma4:31b")
+    assert cached is not None
+    assert cached.translated_text == "Un paragraf sursă scurt."
+    assert cached.audited is True
+    assert store.get_chunk(chunk, "another-model") is None
+    store.close()
 
 
-def test_chunker_does_not_drop_paragraphs(monkeypatch):
-    import translator
+def test_markdown_parser_preserves_paragraphs_and_italics():
+    parser = HtmlToMarkdownParser()
+    parser.feed(
+        "<html><body><p>First <em>italic phrase</em>.</p>"
+        "<p>Second paragraph.</p></body></html>"
+    )
+    result = parser.get_markdown()
 
-    monkeypatch.setattr(translator, "CHUNK_CHARS", 50)
-    source = ["A" * 25, "B" * 25, "C" * 25]
-    chunks = _make_chunks(source)
-    flattened = [item for chunk in chunks for item in chunk]
-
-    assert [index for index, _ in flattened] == [0, 1, 2]
-    assert [text for _, text in flattened] == source
+    assert "First *italic phrase*." in result
+    assert "Second paragraph." in result
+    assert "\n\n" in result
 
 
-def test_plain_text_extraction_preserves_paragraphs(tmp_path: Path):
-    source = tmp_path / "sample.txt"
-    source.write_text("First paragraph.\n\nSecond paragraph.\n", encoding="utf-8")
+def test_chapter_splitter_detects_standard_chapter_headings():
+    text = "Opening text.\n\nCHAPTER 1\n\nFirst chapter text.\n\nCHAPTER 2\n\nSecond chapter text."
+    chapters = ChapterSplitter()._from_headings(text)
 
-    assert extract_paragraphs(source) == ["First paragraph.", "Second paragraph."]
+    assert len(chapters) == 3
+    assert chapters[1].title_en == "CHAPTER 1"
+    assert "First chapter text." in chapters[1].markdown_en
+
+
+def test_deepseek_ocr_cleanup_removes_grounding_tags_and_repairs_hyphens():
+    value = OcrBackend._clean("<|ref|>[[1, 2, 3, 4]] trans-\nlation<|det|>")
+    assert value == "translation"
+
+
+def test_glossary_json_parser_reads_model_output():
+    parsed = GlossaryBuilder.parse_dict('{"Judea": "Iudeea", "Roman": "roman"}')
+    assert parsed == {"Judea": "Iudeea", "Roman": "roman"}
+
+
+def test_glossary_json_parser_handles_markdown_fence():
+    fenced = chr(96) * 3 + 'json\n{"Rivendell": "Rivendell"}\n' + chr(96) * 3
+    assert GlossaryBuilder.parse_dict(fenced) == {"Rivendell": "Rivendell"}
