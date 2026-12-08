@@ -3,12 +3,13 @@ from __future__ import annotations
 import json
 import os
 import re
+from pathlib import Path
 from typing import Callable, Any
 
 import httpx
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().with_name(".env"))
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 CHUNK_CHARS = int(os.getenv("CHUNK_CHARS", "3600"))
@@ -70,8 +71,6 @@ def _chat(model: str, prompt: str, *, keep_alive: str = "10m", json_mode: bool =
             timeout=httpx.Timeout(900.0, connect=15.0),
         )
         if json_mode and response.status_code >= 400:
-            # Some model/runtime combinations do not accept JSON mode. Retry
-            # without the constraint; the parser below still validates output.
             payload.pop("format", None)
             response = httpx.post(
                 f"{OLLAMA_BASE_URL}/api/chat",
@@ -177,8 +176,6 @@ def _parse_marked(text: str, expected_indexes: list[int]) -> dict[int, str] | No
         if all(result.get(index) for index in expected_indexes):
             return result
 
-    # Fallback for models that preserve blank-line paragraph boundaries but
-    # omit the explicit markers.
     clean = MARKER_RE.sub("", text).strip()
     pieces = [piece.strip() for piece in re.split(r"\n\s*\n", clean) if piece.strip()]
     if len(pieces) == len(expected_indexes):
@@ -305,7 +302,6 @@ def translate_document(
     log(f"Document împărțit în {len(chunks)} fragmente și {len(paragraphs)} paragrafe.")
     log(f"Traducător: {translator_model}. Verificator: {reviewer_model}.")
 
-    # Stage 1: translate all chunks. Keep only the translator loaded during this stage.
     for number, item in enumerate(work, start=1):
         if cancelled():
             raise JobCancelled("Job anulat de utilizator.")
@@ -337,7 +333,6 @@ def translate_document(
         progress("Traducere", number, len(work), f"Tradus fragmentul {number} din {len(work)}.")
     _unload(translator_model, log)
 
-    # Stage 2: audit and, where useful, a bounded correction loop.
     final_issues: list[dict[str, Any]] = []
     revisions_done = 0
 
@@ -384,8 +379,6 @@ def translate_document(
             progress("Verificare", number, len(work), f"Verificat fragmentul {number} din {len(work)}.")
         _unload(reviewer_model, log)
 
-        # Only medium/high-severity findings are auto-corrected. Low-severity
-        # stylistic alternatives remain visible for human judgment.
         correctable = [
             (number, item) for number, item in enumerate(work, start=1)
             if any(issue["severity"] in {"high", "medium"} for issue in item["issues"])
@@ -426,8 +419,6 @@ def translate_document(
             if translated:
                 final_paragraphs[index] = translated.strip()
             elif len(item["items"]) > 1 and item["current"]:
-                # Preserve the source rather than silently dropping a paragraph
-                # when a model fails to return usable paragraph boundaries.
                 structure_warnings += 1
 
     remaining_high = sum(1 for issue in final_issues if issue["severity"] == "high")
